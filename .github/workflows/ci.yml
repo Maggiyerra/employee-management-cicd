@@ -52,6 +52,17 @@ jobs:
       - name: Build Docker image
         run: |
           docker build -t employee-management:${{ github.sha }} .
+      
+# Step: Scan Docker image using Trivy
+      - name: Trivy Image Vulnerability Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: employee-management:${{ github.sha }}
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
 
       # Step 6: Verify Docker image
       - name: Verify Docker image
