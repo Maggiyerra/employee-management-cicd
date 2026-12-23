@@ -101,55 +101,32 @@ jobs:
           docker tag employee-management:${{ github.sha }} $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
 
-      # Step 11: Deploy new image to ECS
-      - name: Deploy new image to ECS
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # Step 11: Deploy new image to EKS
+     
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'latest'
+
+      - name: Connect to EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region ${{ vars.AWS_REGION }} \
+            --name employee-management-eks
+
+      - name: Deploy application to EKS
         env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: employee-management
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          IMAGE_URI="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          sed "s|IMAGE_TAG_PLACEHOLDER|${IMAGE_TAG}|g" \
+            kubernetes/deployment.yaml | kubectl apply -f -
 
-          # Get the current ECS task definition
-          aws ecs describe-task-definition \
-            --task-definition employee-management-task \
-            --query taskDefinition \
-            --output json > task-definition.json
+      - name: Verify EKS deployment
+        run: |
+          kubectl rollout status deployment/employee-management --timeout=180s
+          kubectl get pods
 
-          # Update the container image
-          jq --arg IMAGE "$IMAGE_URI" '
-            .containerDefinitions |= map(
-              if .name == "employee-management"
-              then .image = $IMAGE
-              else .
-              end
-            )
-            | del(
-                .taskDefinitionArn,
-                .revision,
-                .status,
-                .requiresAttributes,
-                .compatibilities,
-                .registeredAt,
-                .deregisteredAt,
-                .registeredBy
-              )
-          ' task-definition.json > new-task-definition.json
+       
 
-          # Register the new task definition revision
-          TASK_DEF_ARN=$(aws ecs register-task-definition \
-            --cli-input-json file://new-task-definition.json \
-            --query 'taskDefinition.taskDefinitionArn' \
-            --output text)
-
-          # Update ECS service
-          aws ecs update-service \
-            --cluster employee-management-cluster \
-            --service employee-management-service \
-            --task-definition "$TASK_DEF_ARN"
-
-          # Wait until deployment is stable
-          aws ecs wait services-stable \
             --cluster employee-management-cluster \
             --services employee-management-service
