@@ -128,5 +128,4 @@ jobs:
 
        
 
-            --cluster employee-management-cluster \
-            --services employee-management-service
+     
