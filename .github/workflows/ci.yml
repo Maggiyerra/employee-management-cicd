@@ -2,7 +2,7 @@
 name: Employee Management CI-CD
   
 on:
-  push:
+  push: 
     branches:
       - main
 
